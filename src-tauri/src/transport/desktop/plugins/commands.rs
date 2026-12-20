@@ -7,8 +7,10 @@ use tauri::{AppHandle, State};
 #[tauri::command]
 pub async fn fetch_plugin_registry(
     runtime: State<'_, RuntimeContext>,
+    force: Option<bool>,
 ) -> Result<Vec<RegistryPluginWithStatus>, String> {
-    crate::application::plugins::fetch_plugin_registry(runtime.inner()).await
+    crate::application::plugins::fetch_plugin_registry(runtime.inner(), force.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]

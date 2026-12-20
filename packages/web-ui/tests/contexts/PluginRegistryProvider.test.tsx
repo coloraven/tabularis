@@ -6,7 +6,9 @@ import {listen} from '@tauri-apps/api/event';
 import {PluginRegistryProvider} from '@/contexts/PluginRegistryProvider';
 import {useConnectionCatalogue} from '@/hooks/useConnectionCatalogue';
 import {usePluginRegistry} from '@/hooks/usePluginRegistry';
+import {invalidatePluginRegistryCache} from '@/utils/pluginRegistryFetch';
 import type {RegistryPluginWithStatus} from '@/types/plugins';
+import {tauriBackedClient} from '../support/tauriBackedHooks';
 
 vi.mock('@/hooks/useTabularisClient', () => import('../support/tauriBackedHooks'));
 vi.mock('@/hooks/usePlatformCapabilities', () => import('../support/tauriBackedHooks'));
@@ -42,6 +44,7 @@ describe('PluginRegistryProvider', () => {
         vi.resetAllMocks();
         settings.isLoading = false;
         settings.settings.tabulariumRegistryUrl = 'https://registry.example';
+        invalidatePluginRegistryCache(tauriBackedClient, 'https://registry.example');
         vi.mocked(invoke).mockResolvedValue([plugin]);
         vi.mocked(listen).mockResolvedValue(vi.fn());
     });
@@ -59,9 +62,22 @@ describe('PluginRegistryProvider', () => {
         ]);
         await act(async () => result.current.tab.refresh());
         expect(result.current.sidebar.updates).toHaveLength(0);
+        expect(invoke).toHaveBeenCalledTimes(2);
+        expect(invoke).toHaveBeenLastCalledWith('fetch_plugin_registry', {force: true});
     });
 
-    it('resolves a refresh once its result is in, and a replaced one with its replacement', async () => {
+    it('reuses the recent registry response when the provider remounts', async () => {
+        const first = renderHook(() => usePluginRegistry(), {wrapper});
+        await waitFor(() => expect(first.result.current.loading).toBe(false));
+        first.unmount();
+
+        const second = renderHook(() => usePluginRegistry(), {wrapper});
+        await waitFor(() => expect(second.result.current.loading).toBe(false));
+        expect(invoke).toHaveBeenCalledTimes(1);
+        expect(second.result.current.plugins).toEqual([plugin]);
+    });
+
+    it('coalesces overlapping forced refreshes and resolves both callers', async () => {
         const {result} = renderHook(() => usePluginRegistry(), {wrapper});
         await waitFor(() => expect(result.current.loading).toBe(false));
         const pending: Array<(plugins: RegistryPluginWithStatus[]) => void> = [];
@@ -75,31 +91,27 @@ describe('PluginRegistryProvider', () => {
         await act(async () => {
             second = result.current.refresh().then(() => void settled.push('second'));
         });
-        expect(pending).toHaveLength(2);
-        // The replaced request answers first: nobody is told the registry is current yet.
+        expect(pending).toHaveLength(1);
         await act(async () => pending[0]([plugin]));
-        expect(settled).toEqual([]);
-        await act(async () => pending[1]([]));
         await act(async () => Promise.all([first, second]));
         expect(settled.sort()).toEqual(['first', 'second']);
-        expect(result.current.plugins).toEqual([]);
+        expect(result.current.plugins).toEqual([plugin]);
     });
 
     it('ignores stale responses when refreshes overlap', async () => {
-        const {result} = renderHook(() => usePluginRegistry(), {wrapper});
+        const {result, rerender} = renderHook(() => usePluginRegistry(), {wrapper});
         await waitFor(() => expect(result.current.loading).toBe(false));
-        let resolveOld!: (plugins: RegistryPluginWithStatus[]) => void;
-        vi.mocked(invoke).mockImplementationOnce(
-            () =>
-                new Promise((resolve) => {
-                    resolveOld = resolve;
-                }),
-        );
-        // The old request stays open, so its refresh must not be awaited here.
-        await act(async () => void result.current.refresh());
-        vi.mocked(invoke).mockResolvedValue([]);
-        await act(async () => result.current.refresh());
-        await act(async () => resolveOld([plugin]));
+        const pending: Array<(plugins: RegistryPluginWithStatus[]) => void> = [];
+        vi.mocked(invoke).mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+        settings.settings.tabulariumRegistryUrl = 'https://older-catalogue.example';
+        rerender();
+        await waitFor(() => expect(pending).toHaveLength(1));
+        settings.settings.tabulariumRegistryUrl = 'https://newer-catalogue.example';
+        rerender();
+        await waitFor(() => expect(pending).toHaveLength(2));
+        await act(async () => pending[0]([plugin]));
+        await act(async () => pending[1]([]));
+        await waitFor(() => expect(result.current.loading).toBe(false));
         expect(result.current.updates).toEqual([]);
     });
 
@@ -162,5 +174,19 @@ describe('PluginRegistryProvider', () => {
         );
         expect(result.current.catalogue.registry).toEqual([installed]);
         expect(invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it('coalesces concurrent provider and connection-catalogue startup reads', async () => {
+        settings.settings.tabulariumRegistryUrl = 'https://concurrent.example';
+        const {result} = renderHook(
+            () => ({registry: usePluginRegistry(), catalogue: useConnectionCatalogue()}),
+            {wrapper},
+        );
+        await waitFor(() => {
+            expect(result.current.registry.loading).toBe(false);
+            expect(result.current.catalogue.loading).toBe(false);
+        });
+        expect(invoke).toHaveBeenCalledTimes(1);
+        expect(result.current.catalogue.registry).toEqual([plugin]);
     });
 });

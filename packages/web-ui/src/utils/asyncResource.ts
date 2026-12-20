@@ -5,12 +5,13 @@ export interface ResourceSnapshot<T> {
 }
 
 /** A per-window resource: concurrent readers share requests and refreshes. */
-export function createAsyncResource<T>(initial: T, fetchData: () => Promise<T>) {
+export function createAsyncResource<T>(initial: T, fetchData: (refresh: boolean) => Promise<T>) {
     let snapshot: ResourceSnapshot<T> = {data: initial, loading: true, error: null};
     const listeners = new Set<() => void>();
     let request: Promise<void> | null = null;
     let loaded = false;
     let dirty = false;
+    let forceRefresh = false;
     let generation = 0;
 
     const publish = (next: ResourceSnapshot<T>) => {
@@ -19,7 +20,10 @@ export function createAsyncResource<T>(initial: T, fetchData: () => Promise<T>) 
     };
 
     const load = (refresh = false): Promise<void> => {
-        if (refresh) dirty = true;
+        if (refresh) {
+            dirty = true;
+            forceRefresh = true;
+        }
         if (request) return request;
         if (loaded && !dirty) return Promise.resolve();
         // Defer notifications so subscribing during a React commit is safe.
@@ -27,10 +31,12 @@ export function createAsyncResource<T>(initial: T, fetchData: () => Promise<T>) 
             try {
                 do {
                     dirty = false;
+                    const force = forceRefresh;
+                    forceRefresh = false;
                     publish({...snapshot, loading: true, error: null});
                     const started = generation;
                     try {
-                        const data = await fetchData();
+                        const data = await fetchData(force);
                         // set() during the read supersedes this older result.
                         if (started !== generation) continue;
                         loaded = true;

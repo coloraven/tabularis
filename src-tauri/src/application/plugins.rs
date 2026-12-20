@@ -16,7 +16,9 @@ pub enum PluginCommand {
     Account(super::plugin_accounts::AccountRequest),
     Extension(super::plugin_extensions::ExtensionCommand),
     GetRuntimeWarnings,
-    FetchRegistry,
+    FetchRegistry {
+        force: bool,
+    },
     FetchPreview {
         slug: String,
         registry_url: Option<String>,
@@ -73,7 +75,9 @@ pub async fn execute(runtime: &RuntimeContext, command: PluginCommand) -> Result
             .await
         }
 
-        PluginCommand::FetchRegistry => json(fetch_plugin_registry(runtime).await?),
+        PluginCommand::FetchRegistry { force } => {
+            json(fetch_plugin_registry(runtime, force).await?)
+        }
         PluginCommand::FetchPreview {
             slug,
             registry_url,
@@ -137,21 +141,42 @@ pub const PLUGIN_INSTALLED_EVENT: &str = "tabularis://plugin-installed";
 
 pub async fn fetch_plugin_registry(
     runtime: &RuntimeContext,
+    force: bool,
 ) -> Result<Vec<RegistryPluginWithStatus>, String> {
     let config = super::persistence::load_config(runtime);
     let base_url = registry_base_url(&config).trim_end_matches('/').to_string();
     let legacy_url = crate::plugins::compat::legacy_registry_url(&config);
+    let registry_key = crate::plugins::registry_cache::registry_key(&base_url, &legacy_url);
+    if !force {
+        if let Some(plugins) =
+            crate::plugins::registry_cache::get_registry(runtime.paths.config_dir(), &registry_key)
+        {
+            return Ok(registry_plugins_with_status(runtime, plugins));
+        }
+    }
     let installed = get_installed_plugins(runtime);
     let installed_ids: Vec<String> = installed.iter().map(|plugin| plugin.id.clone()).collect();
     let remote =
         crate::plugins::compat::resolve_registry(&base_url, &legacy_url, &installed_ids).await?;
+    crate::plugins::registry_cache::set_registry(
+        runtime.paths.config_dir(),
+        &registry_key,
+        remote.plugins.clone(),
+    );
+    Ok(registry_plugins_with_status(runtime, remote.plugins))
+}
+
+fn registry_plugins_with_status(
+    runtime: &RuntimeContext,
+    plugins: Vec<RegistryPlugin>,
+) -> Vec<RegistryPluginWithStatus> {
+    let installed = get_installed_plugins(runtime);
     let platform = registry::get_current_platform();
     // Themes are declarative packages tracked by the theme catalog, never by
     // the executable plugin installer. Read the catalog once for the whole list.
     let themes = InstalledThemes::load(runtime);
 
-    Ok(remote
-        .plugins
+    plugins
         .into_iter()
         // Unknown or ambiguous kinds have no install path; keep them out of the
         // Plugin Center; cloud integrations use the executable driver path.
@@ -184,7 +209,7 @@ pub async fn fetch_plugin_registry(
             };
             to_plugin_with_status(plugin, installed_version, platform)
         })
-        .collect())
+        .collect()
 }
 
 /// Installed declarative theme packages, resolved from the

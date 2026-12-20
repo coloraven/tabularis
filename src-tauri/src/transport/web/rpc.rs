@@ -880,6 +880,13 @@ struct PluginPreviewRequest {
     version: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginRegistryRequest {
+    #[serde(default)]
+    force: bool,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PluginReadmeRequest {
@@ -3737,8 +3744,10 @@ fn decode_plugin_command(command: PluginRpcCommand, body: &[u8]) -> Result<Plugi
             PluginCommand::Extension(ExtensionCommand::DeleteSecrets(decode_payload(body)?))
         }
         PluginRpcCommand::FetchRegistry => {
-            decode_empty_payload(body)?;
-            PluginCommand::FetchRegistry
+            let request: PluginRegistryRequest = decode_optional_payload(body)?;
+            PluginCommand::FetchRegistry {
+                force: request.force,
+            }
         }
         PluginRpcCommand::FetchPreview => {
             let request: PluginPreviewRequest = decode_payload(body)?;

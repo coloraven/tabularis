@@ -123,6 +123,7 @@ function assertCommandContract(caller: TypedCommandCaller): void {
         connectionId: 'connection-1',
     });
     const pluginRegistry = caller.call('fetch_plugin_registry', undefined);
+    const forcedPluginRegistry = caller.call('fetch_plugin_registry', {force: true});
     const pluginInstall: Promise<void> = caller.call('install_plugin', {
         pluginId: 'postgres-driver',
         version: '1.2.3',
@@ -255,6 +256,7 @@ function assertCommandContract(caller: TypedCommandCaller): void {
         savedNotebook,
         notebooks,
         pluginRegistry,
+        forcedPluginRegistry,
         pluginInstall,
         pluginCancellation,
         pluginReadme,

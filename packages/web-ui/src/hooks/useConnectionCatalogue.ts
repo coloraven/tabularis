@@ -16,6 +16,7 @@ import {
     type ParadigmFacet,
 } from '@/utils/connectionCatalogue';
 import {pluginKind} from '@/utils/plugins';
+import {fetchPluginRegistry} from '@/utils/pluginRegistryFetch';
 
 const BUILTIN_META: Record<string, {engine: string; paradigms: string[]}> = {
     mysql: {engine: 'mysql', paradigms: ['sql']},
@@ -37,9 +38,9 @@ type CatalogueResource = ReturnType<typeof createCatalogue>;
 // One cache per client (host), keyed by registry URL within it.
 const catalogues = new WeakMap<TabularisClient, Map<string, CatalogueResource>>();
 
-function createCatalogue(client: TabularisClient) {
-    return createAsyncResource<RegistryPluginWithStatus[]>([], () =>
-        client.call('fetch_plugin_registry', undefined),
+function createCatalogue(client: TabularisClient, registryUrl: string | undefined) {
+    return createAsyncResource<RegistryPluginWithStatus[]>([], (force) =>
+        fetchPluginRegistry(client, registryUrl, force),
     );
 }
 
@@ -52,7 +53,7 @@ function catalogueFor(client: TabularisClient, registryUrl: string | undefined) 
     }
     let resource = byRegistry.get(registryKey);
     if (!resource) {
-        resource = createCatalogue(client);
+        resource = createCatalogue(client, registryUrl);
         byRegistry.set(registryKey, resource);
     }
     return resource;

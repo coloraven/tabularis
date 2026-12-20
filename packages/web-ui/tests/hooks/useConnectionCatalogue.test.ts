@@ -1,12 +1,18 @@
 import {act, renderHook, waitFor} from '@testing-library/react';
-import {describe, expect, it, vi} from 'vitest';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {useConnectionCatalogue} from '@/hooks/useConnectionCatalogue';
+import {invalidatePluginRegistryCache} from '@/utils/pluginRegistryFetch';
+import {tauriBackedClient} from '../support/tauriBackedHooks';
 
 vi.mock('@/hooks/useTabularisClient', () => import('../support/tauriBackedHooks'));
 vi.mock('@/hooks/usePlatformCapabilities', () => import('../support/tauriBackedHooks'));
 vi.mock('@/hooks/useDrivers', () => ({useDrivers: () => ({allDrivers: []})}));
 vi.mock('@/hooks/useSettings', () => ({useSettings: () => ({settings: {}})}));
+
+beforeEach(() => {
+    invalidatePluginRegistryCache(tauriBackedClient, undefined);
+});
 
 describe('useConnectionCatalogue', () => {
     it('does not fetch for a passive reader, shares active readers, and refreshes all readers', async () => {

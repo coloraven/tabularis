@@ -16,6 +16,7 @@ pub mod manager;
 pub(crate) mod package_kind;
 pub(crate) mod process_lifetime;
 pub mod registry;
+pub mod registry_cache;
 mod registry_kind;
 pub mod rpc;
 pub mod runtime_version;

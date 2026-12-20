@@ -1102,7 +1102,11 @@ export interface CommandMap {
         void,
         'local-admin'
     >;
-    fetch_plugin_registry: CommandDefinition<undefined, RegistryPluginWithStatus[], 'local-admin'>;
+    fetch_plugin_registry: CommandDefinition<
+        {force?: boolean} | undefined,
+        RegistryPluginWithStatus[],
+        'local-admin'
+    >;
     fetch_tabularium_plugin_preview: CommandDefinition<
         {
             slug: string;

@@ -2,6 +2,32 @@ import {describe, expect, it, vi} from 'vitest';
 import {createAsyncResource} from '@/utils/asyncResource';
 
 describe('createAsyncResource', () => {
+    it('passes refresh intent to the fetcher, including a refresh queued during a read', async () => {
+        const refreshes: boolean[] = [];
+        let resolveFirst!: (value: number) => void;
+        const fetchData = vi
+            .fn<(refresh: boolean) => Promise<number>>()
+            .mockImplementationOnce(
+                (refresh) =>
+                    new Promise((resolve) => {
+                        refreshes.push(refresh);
+                        resolveFirst = resolve;
+                    }),
+            )
+            .mockImplementation(async (refresh) => {
+                refreshes.push(refresh);
+                return 2;
+            });
+        const resource = createAsyncResource(0, fetchData);
+        const first = resource.load();
+        await Promise.resolve();
+        const refresh = resource.refresh();
+        resolveFirst(1);
+        await Promise.all([first, refresh]);
+        expect(refreshes).toEqual([false, true]);
+        expect(resource.getSnapshot().data).toBe(2);
+    });
+
     it('shares concurrent loads and retains a stable snapshot until data changes', async () => {
         const fetchData = vi.fn().mockResolvedValue([1]);
         const resource = createAsyncResource<number[]>([], fetchData);

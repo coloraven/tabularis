@@ -7,6 +7,23 @@ use axum::http::HeaderValue;
 use uuid::Uuid;
 
 #[test]
+fn plugin_registry_rpc_decodes_optional_force_refresh() {
+    let cached = decode_plugin_command(PluginRpcCommand::FetchRegistry, b"null")
+        .expect("legacy empty payload remains valid");
+    assert!(matches!(
+        cached,
+        crate::application::plugins::PluginCommand::FetchRegistry { force: false }
+    ));
+
+    let forced = decode_plugin_command(PluginRpcCommand::FetchRegistry, br#"{"force":true}"#)
+        .expect("force refresh payload");
+    assert!(matches!(
+        forced,
+        crate::application::plugins::PluginCommand::FetchRegistry { force: true }
+    ));
+}
+
+#[test]
 fn update_connection_preserves_the_password_recovery_precondition() {
     let expected =
         serde_json::json!({"id":"saved-db", "params":{"driver":"postgresql","host":"db"}});
@@ -467,7 +484,9 @@ impl ApplicationApi for FixtureApplication {
     ) -> Result<Value, ApplicationError> {
         self.record(context).await;
         Ok(match command {
-            crate::application::plugins::PluginCommand::FetchRegistry => serde_json::json!([]),
+            crate::application::plugins::PluginCommand::FetchRegistry { .. } => {
+                serde_json::json!([])
+            }
             crate::application::plugins::PluginCommand::FetchPreview { slug, .. } => {
                 serde_json::json!({"id": slug, "install_action": "install"})
             }
